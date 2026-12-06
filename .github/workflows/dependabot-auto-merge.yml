@@ -1,9 +1,9 @@
 name: Dependabot Auto-Merge
 
 # Approves and auto-merges Dependabot pull requests so dependency updates land
-# without manual work. Every update type is handled this way,
-# major bumps included, so the required status checks on `main` are the only
-# quality gate: `--auto` holds the merge until they are green.
+# without manual work. Every update type is handled this way, major bumps
+# included, so the required status checks on `main` are the only quality gate:
+# `--auto` holds the merge until they are green.
 
 on: pull_request
 
