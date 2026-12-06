@@ -7,6 +7,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Every run deploys to and tests in the same org, and Salesforce refuses a test
+# run while another one is queued there. Runs wait for each other instead of
+# overlapping; none is cancelled, so a merge to main is always validated.
+concurrency:
+  group: salesforce-org
+  cancel-in-progress: false
+
 jobs:
   validation:
     name: Validation
