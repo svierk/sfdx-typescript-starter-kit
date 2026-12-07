@@ -46,8 +46,15 @@ jobs:
       - name: Deploy Metadata
         run: sf project deploy start
       - name: Apex Unit Tests
-        run: sf apex run test --test-level=RunLocalTests --code-coverage
-          --result-format=human -w 30 -d ./tests/apex --detailed-coverage
+        # Retries a test run that Salesforce refuses while another run is queued in
+        # the org, and names a used-up daily test limit as the cause of a failure.
+        # The coverage files land in ./tests/apex, where Sonar reads them.
+        uses: svierk/sfdx-run-tests@v1.6.0
+        with:
+          apex: true
+          lwc: false # the LWC tests run in their own step above
+          flow: false
+          wait: 30
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@master
         env:
