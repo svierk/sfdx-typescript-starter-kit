@@ -43,6 +43,14 @@ jobs:
           client-id: ${{ secrets.SFDX_CONSUMER_KEY }}
           jwt-secret-key: ${{ secrets.SFDX_JWT_SECRET_KEY }}
           username: ${{ secrets.SFDX_USERNAME }}
+      # The org is shared with other repositories and holds their test classes as
+      # well. Only this project's test classes run, found by their names: *Test.cls
+      # and Test*.cls. A project without any runs all local tests.
+      - name: Find Apex Test Classes
+        id: apex-tests
+        run: |
+          classes=$(find force-app \( -name '*Test.cls' -o -name 'Test*.cls' \) -exec basename {} .cls \; | sort -u | paste -sd, -)
+          echo "classes=$classes" >> "$GITHUB_OUTPUT"
       - name: Deploy Metadata
         run: sf project deploy start
       - name: Apex Unit Tests
@@ -52,6 +60,7 @@ jobs:
         uses: svierk/sfdx-run-tests@v1.6.0
         with:
           apex: true
+          apex-class-names: ${{ steps.apex-tests.outputs.classes }}
           lwc: false # the LWC tests run in their own step above
           flow: false
           wait: 30
