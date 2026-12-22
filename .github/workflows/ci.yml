@@ -7,6 +7,15 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Every run deploys to and tests in the same org, and Salesforce refuses a test
+# run while another one is queued there. Runs wait for each other instead of
+# overlapping. None is cancelled: with queue: max, GitHub keeps every waiting
+# run instead of only the latest, so a merge to main is always validated.
+concurrency:
+  group: salesforce-org
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   validation:
     name: Validation
@@ -34,11 +43,35 @@ jobs:
           client-id: ${{ secrets.SFDX_CONSUMER_KEY }}
           jwt-secret-key: ${{ secrets.SFDX_JWT_SECRET_KEY }}
           username: ${{ secrets.SFDX_USERNAME }}
+      # The org is shared with other repositories and holds their test classes as
+      # well. Only this project's test classes run, found by their names: *Test.cls
+      # and Test*.cls. A project without any runs all local tests.
+      - name: Find Apex Test Classes
+        id: apex-tests
+        run: |
+          classes=$(find force-app \( -name '*Test.cls' -o -name 'Test*.cls' \) -exec basename {} .cls \; | sort -u | paste -sd, -)
+          echo "classes=$classes" >> "$GITHUB_OUTPUT"
+      # A check-only deployment doesn't save anything to the org, which other
+      # repositories share: a pull request never changes their code there. Its
+      # Apex tests run against the code of the pull request. The test step below
+      # only sees what's in the org, which on a pull request is the state of main.
       - name: Deploy Metadata
-        run: sf project deploy start
+        uses: svierk/sfdx-deploy@v1.6.0
+        with:
+          dry-run: ${{ github.event_name == 'pull_request' }}
+          test-level: ${{ github.event_name == 'pull_request' && 'RunLocalTests' || '' }}
+          tests: ${{ github.event_name == 'pull_request' && steps.apex-tests.outputs.classes || '' }}
       - name: Apex Unit Tests
-        run: sf apex run test --test-level=RunLocalTests --code-coverage
-          --result-format=human -w 30 -d ./tests/apex --detailed-coverage
+        # Retries a test run that Salesforce refuses while another run is queued in
+        # the org, and names a used-up daily test limit as the cause of a failure.
+        # The coverage files land in ./tests/apex, where Sonar reads them.
+        uses: svierk/sfdx-run-tests@v1.6.0
+        with:
+          apex: true
+          apex-class-names: ${{ steps.apex-tests.outputs.classes }}
+          lwc: false # the LWC tests run in their own step above
+          flow: false
+          wait: 30
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@master
         env:
