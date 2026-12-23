@@ -7,19 +7,46 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Every run deploys to and tests in the same org, and Salesforce refuses a test
-# run while another one is queued there. Runs wait for each other instead of
-# overlapping. None is cancelled: with queue: max, GitHub keeps every waiting
-# run instead of only the latest, so a merge to main is always validated.
-concurrency:
-  group: salesforce-org
-  cancel-in-progress: false
-  queue: max
-
 jobs:
-  validation:
-    name: Validation
+  # Pull requests from forks have no access to secrets, so they run a
+  # secret-free, static-only pipeline. This job runs *only* in that context.
+  static:
+    name: Static Checks # keep in sync with the required status checks of the `main` ruleset
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@main
+        with:
+          persist-credentials: false
+      - name: Select Node Version
+        uses: svierk/get-node-version@main
+      - name: Install Dependencies
+        run: npm install --ignore-scripts
+      - name: Check Prettier
+        run: npm run prettier:verify
+      - name: Check ESLint
+        run: npm run lint
+      - name: LWC Unit Tests
+        run: npm run test:unit
+
+  # Pushes, manual runs and internal pull requests (including Dependabot) run
+  # the full validation against the org. This job runs in every context except
+  # pull requests from forks.
+  validation:
+    name: Validation # keep in sync with the required status checks of the `main` ruleset
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    # Every run deploys to and tests in the same org, and Salesforce refuses a test
+    # run while another one is queued there. Runs wait for each other instead of
+    # overlapping. None is cancelled: with queue: max, GitHub keeps every waiting
+    # run instead of only the latest, so a merge to main is always validated.
+    concurrency:
+      group: salesforce-org
+      cancel-in-progress: false
+      queue: max
     steps:
       - name: Checkout
         uses: actions/checkout@main
